@@ -151,14 +151,23 @@ async def check_as_many_urls(
     default=False,
     help="The URL text will be considered to be websites",
 )
-@option("-o", "--output", help="The path of the output text file", default="", type=str)
+@option(
+    "-o", "--output", help="The path of the output text file.", default="", type=str
+)
 @option(
     "-l",
     "--copy-output",
-    help="Copies the output to the clipboard",
+    help="Copies the output to the clipboard.",
     default=False,
     is_flag=True,
     type=bool,
+)
+@option(
+    "-d",
+    "--display-output",
+    help="Prints/Displays output in terminal.",
+    is_flag=True,
+    default=False,
 )
 def main(
     affix: str,
@@ -169,6 +178,7 @@ def main(
     web: bool,
     output: str,
     copy_output: bool,
+    display_output: bool,
 ) -> None:
     try:
         contents: list[str] = []
@@ -216,9 +226,15 @@ def main(
 
         if copy_output:
             pyperclip.copy("\n".join(result_list))
-            print("Result copied to clipboard.")
+            if not display_output:
+                print("Result copied to clipboard.")
 
-        print("Exiting Naturally.")
+        if display_output:
+            for line in result_list:
+                print(line)
+
+        if not display_output:
+            print("Exiting Naturally.")
     except KeyboardInterrupt:
         print("Exiting due to keyboard interrupt.")
 
