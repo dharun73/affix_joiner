@@ -69,7 +69,7 @@ async def fetch_protocol(
                 if str(response.url).startswith("https://"):
                     return f"https://{raw_url}"
                 return f"http://{raw_url}"
-        except (ClientError, TimeoutError):
+        except (ClientError, TimeoutError):  # noqa: UP041
             pass
 
         try:
@@ -77,7 +77,7 @@ async def fetch_protocol(
                 f"https://{raw_url}", allow_redirects=True
             ) as response:
                 return f"https://{raw_url}"
-        except (ClientError, TimeoutError):
+        except (ClientError, TimeoutError):  # noqa: UP041
             return None
 
 
