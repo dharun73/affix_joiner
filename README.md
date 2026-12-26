@@ -75,7 +75,7 @@ affix-joiner [OPTIONS]
 | **Processing Mode** | `-w` | `--web` | *Flag* | **Required** *(Pick 1)* | Probe domains concurrently to resolve `http://` vs. `https://` |
 | **Output Target** | `-o` | `--output` | `PATH` | *Optional* | Write output lines to a file (prompts before overwriting) |
 | **Output Target** | `-l` | `--copy-output` | *Flag* | *Optional* | Copy final output lines back to the system clipboard |
-| **Output Target** | `-d` | `--display-output` | *Flag* | *Optional* | Displays/Prints the final output line by line back to the terminal |
+| **Output Target** | `-d` | `--display-output` | *Flag* | *Optional* | Print the final output line by line in the terminal |
 
 ---
 
@@ -88,7 +88,7 @@ affix-joiner [OPTIONS]
 | **Prepend protocol prefix** | `affix-joiner -c -p -a "https://" -l` | Prepends `https://` to every clipboard line (avoiding duplicates) and copies back |
 | **Append domain TLD** | `affix-joiner -f words.txt -s -a ".com" -o out.txt` | Appends `.com` to each line in `words.txt` and saves the result to `out.txt` |
 | **Dual export (File + Clipboard)** | `affix-joiner -f urls.txt -w -o out.txt -l` | Resolves protocols, saves to `out.txt`, and copies results to clipboard simultaneously |
-| **Dual export (File + Clipboard + Display)** | `affix-joiner -f urls.txt -w -o out.txt -l -d` | Resolves protocols, saves to `out.txt`, copies results to clipboard simultaneously and displays output line by line in the terminal |
+| **Triple export (File + Clipboard + Display)** | `affix-joiner -f urls.txt -w -o out.txt -l -d` | Resolves protocols, saves to `out.txt`, copies results to clipboard simultaneously and displays output line by line in the terminal |
 
 ---
 
@@ -101,7 +101,7 @@ affix-joiner [OPTIONS]
 | **3. Validation** | `@clean_target_url` | Inspects bound arguments, strips protocols/slashes, and validates against compiled `DOMAIN_RE`. |
 | **4. Async Probing** | `check_as_many_urls()` | Uses `ClientTimeout(total=5, connect=3)` and `TCPConnector(ttl_dns_cache=300)` across `Semaphore(100)`. |
 | **5. Protocol Fallback** | `fetch_protocol()` | Sends `HEAD` to `http://` first to catch HTTPS redirects, falling back to `https://` if port 80 is closed. |
-| **6. Export** | `write_file()` / `pyperclip` / `display_output` | Persists newline-delimited results to disk (with 3-attempt overwrite confirmation) and/or clipboard and/or display in terminal. |
+| **6. Export** | `write_file()` / `pyperclip` / `display_output` | Persists newline-delimited results to disk (with 3-attempt overwrite confirmation) clipboard, and/or terminal output. |
 
 ---
 
@@ -109,6 +109,7 @@ affix-joiner [OPTIONS]
 
 <pre>
 <b>affix-joiner/</b>
+├── <b>LICENSE</b>
 ├── <b>pyproject.toml</b>          <i># uv_build metadata, Python >=3.13 & dependencies</i>
 ├── <b>README.md</b>               <i># Project documentation</i>
 ├── <b>uv.lock</b>                 <i># Locked dependency tree</i>
@@ -123,4 +124,4 @@ affix-joiner [OPTIONS]
 ## 👤 Author & License
 
 - **Author:** [dharun73](https://github.com/dharun73) (`ramdharun73@gmail.com`)
-- **License:** MIT
+- **License:** MIT ([![License: MIT](...)](LICENSE))
