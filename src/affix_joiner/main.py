@@ -1,8 +1,14 @@
+import asyncio
+import functools
+import inspect
+import re
 import sys
+from inspect import BoundArguments, Signature
 from os import path as pth
 from os import remove
 from pathlib import Path
 
+import aiohttp
 import click
 import pyperclip
 import requests
@@ -11,6 +17,26 @@ from click import command, option
 from click_option_group import RequiredMutuallyExclusiveOptionGroup, optgroup
 from requests.exceptions import HTTPError, RequestException
 from requests.models import Response
+
+DOMAIN_RE = re.compile(r"^(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(?:/.*)?$")
+
+
+def clean_target_url(func):
+    sign: Signature = inspect.signature(func)
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        bound_args: BoundArguments = sign.bind(*args, **kwargs)
+        bound_args.apply_defaults()
+
+        url: str = bound_args.arguments.get("url")
+        cleaned = url.strip().removeprefix("http://").removeprefix("https://").strip()
+        if not DOMAIN_RE.match(cleaned):
+            cleaned = ""
+        bound_args.arguments["url"] = cleaned
+        return func(*bound_args.args, **bound_args.kwargs)
+
+    return wrapper
 
 
 def write_file(file_path: str, contents: list[str]) -> None:
@@ -27,10 +53,11 @@ def write_file(file_path: str, contents: list[str]) -> None:
         print("Insufficient permissions to write file.")
 
 
+@clean_target_url
 def get_protocol(url: str) -> str | None:
-    clean_url = url.strip().removeprefix("http://").removeprefix("https://").strip("/")
-    if not clean_url:
+    if not url:
         return None
+    clean_url: str = url
 
     http_protocols: tuple[str, str] = ("http://", "https://")
     try:
