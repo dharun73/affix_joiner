@@ -3,20 +3,20 @@ import functools
 import inspect
 import re
 import sys
+from asyncio import Semaphore, TimeoutError
 from inspect import BoundArguments, Signature
 from os import path as pth
-from os import remove
 from pathlib import Path
 
-import aiohttp
 import click
 import pyperclip
-import requests
-import validators.url as validate_url
+from aiohttp import ClientError, ClientSession, ClientTimeout, TCPConnector
 from click import command, option
-from click_option_group import RequiredMutuallyExclusiveOptionGroup, optgroup
-from requests.exceptions import HTTPError, RequestException
-from requests.models import Response
+from click_option_group import (
+    MutuallyExclusiveOptionGroup,
+    RequiredMutuallyExclusiveOptionGroup,
+    optgroup,
+)
 
 DOMAIN_RE = re.compile(r"^(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(?:/.*)?$")
 
@@ -29,11 +29,13 @@ def clean_target_url(func):
         bound_args: BoundArguments = sign.bind(*args, **kwargs)
         bound_args.apply_defaults()
 
-        url: str = bound_args.arguments.get("url")
-        cleaned = url.strip().removeprefix("http://").removeprefix("https://").strip()
+        url: str = bound_args.arguments.get("raw_url")
+        cleaned = (
+            url.strip().removeprefix("http://").removeprefix("https://").strip("/")
+        )
         if not DOMAIN_RE.match(cleaned):
             cleaned = ""
-        bound_args.arguments["url"] = cleaned
+        bound_args.arguments["raw_url"] = cleaned
         return func(*bound_args.args, **bound_args.kwargs)
 
     return wrapper
@@ -54,32 +56,45 @@ def write_file(file_path: str, contents: list[str]) -> None:
 
 
 @clean_target_url
-def get_protocol(url: str) -> str | None:
-    if not url:
+async def fetch_protocol(
+    session: ClientSession, semaphore: Semaphore, raw_url: str
+) -> str | None:
+    if not raw_url:
         return None
-    clean_url: str = url
+    async with semaphore:
+        try:
+            async with session.head(
+                f"http://{raw_url}", allow_redirects=True
+            ) as response:
+                if str(response.url).startswith("https://"):
+                    return f"https://{raw_url}"
+                return f"http://{raw_url}"
+        except (ClientError, TimeoutError):
+            pass
 
-    http_protocols: tuple[str, str] = ("http://", "https://")
-    try:
-        response: Response = requests.head(
-            url=f"{http_protocols[0]}{clean_url}", allow_redirects=True, timeout=5
-        )
-        response.raise_for_status()
-        if response.url.startswith(http_protocols[1]):
-            return f"{http_protocols[1]}{clean_url}"
-        return f"{http_protocols[0]}{clean_url}"
+        try:
+            async with session.head(
+                f"https://{raw_url}", allow_redirects=True
+            ) as response:
+                return f"https://{raw_url}"
+        except (ClientError, TimeoutError):
+            return None
 
-    except ConnectionError:
-        print(f"Network or DNS error for '{clean_url}'")
-        return None
-    except HTTPError:
-        print(f"The website '{clean_url}' returned an error status.")
-        return None
-    except RequestException as e:
-        print(f"Failed to check '{clean_url}': {e}")
-        return None
 
-    return None
+async def check_as_many_urls(
+    urls: list[str], max_concurrency: int = 100
+) -> list[str | None]:
+    unique_urls: list[str] = list(dict.fromkeys(urls))
+    semaphore = Semaphore(max_concurrency)
+    timeout = ClientTimeout(total=5, connect=3)
+    connector = TCPConnector(limit=max_concurrency, ttl_dns_cache=300)
+    results: list[str | None] = []
+
+    async with ClientSession(timeout=timeout, connector=connector) as session:
+        tasks = [fetch_protocol(session, semaphore, u) for u in unique_urls]
+        results = await asyncio.gather(*tasks)
+    results = [res for res in results if res is not None]
+    return results
 
 
 @command()
@@ -104,7 +119,7 @@ def get_protocol(url: str) -> str | None:
 )
 @optgroup.group(
     "Affix Pattern",
-    cls=RequiredMutuallyExclusiveOptionGroup,
+    cls=MutuallyExclusiveOptionGroup,
     help="Choose any one type of affix pattern",
 )
 @optgroup.option(
@@ -163,8 +178,12 @@ def main(
             contents = pyperclip.paste().splitlines()
         if extract_file:
             with open(extract_file, "r") as file:
-                contents = file.readlines()
+                contents = file.read().splitlines()
         if affix:
+            if not (prefix or suffix):
+                raise click.UsageError(
+                    "Option '--affix' requires either '--prefix' or '--suffix'."
+                )
             for line in contents:
                 line = line.replace(affix, "")
                 if prefix:
@@ -173,15 +192,7 @@ def main(
                     result_list.append(line + affix)
 
         if web:
-            web_inter: str | None = ""
-            for line in contents:
-                if bool(validate_url(f"{'http://'}{line}")) or bool(validate_url(line)):
-                    web_inter = get_protocol(line)
-                    if web_inter:
-                        result_list.append(get_protocol(line))
-                else:
-                    print("Invalid url")
-                    sys.exit()
+            result_list = asyncio.run(check_as_many_urls(urls=contents))
 
         if output:
             if pth.exists(output):
@@ -194,13 +205,14 @@ def main(
                         print("Exiting due to the failure of overwrite permission.")
                         sys.exit()
                     elif overwrite_check == "y":
-                        remove(output)
                         write_file(file_path=output, contents=contents)
                         break
                     else:
                         overwrite_check_counter += 1
             else:
-                write_file(file_path=output, contents=contents)
+                write_file(
+                    file_path=output, contents=[f"{line}\n" for line in result_list]
+                )
 
         if copy_output:
             pyperclip.copy("\n".join(result_list))
